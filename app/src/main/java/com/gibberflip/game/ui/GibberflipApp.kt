@@ -1,34 +1,9 @@
 package com.gibberflip.game.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,176 +11,155 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
-private data class RoundWord(val word: String, val category: String)
-private val words = listOf(
-    RoundWord("banana", "Food"), RoundWord("elephant", "Animals"),
-    RoundWord("guitar", "Music"), RoundWord("rainbow", "Nature"),
-    RoundWord("computer", "Technology"), RoundWord("pancake", "Food"),
-    RoundWord("dinosaur", "Animals"), RoundWord("volcano", "Nature"),
-    RoundWord("backpack", "Everyday"), RoundWord("strawberry", "Food"),
-    RoundWord("helicopter", "Travel"), RoundWord("butterfly", "Animals"),
-    RoundWord("spaceship", "Space"), RoundWord("watermelon", "Food"),
-    RoundWord("toothbrush", "Everyday"), RoundWord("basketball", "Sports"),
-    RoundWord("pineapple", "Food"), RoundWord("octopus", "Animals")
+private data class WordCard(val word: String, val category: String)
+private val wordBank = listOf(
+    WordCard("banana","Food"), WordCard("elephant","Animals"), WordCard("guitar","Music"),
+    WordCard("rainbow","Nature"), WordCard("computer","Technology"), WordCard("pancake","Food"),
+    WordCard("dinosaur","Animals"), WordCard("volcano","Nature"), WordCard("backpack","Everyday"),
+    WordCard("strawberry","Food"), WordCard("helicopter","Travel"), WordCard("butterfly","Animals"),
+    WordCard("spaceship","Space"), WordCard("watermelon","Food"), WordCard("toothbrush","Everyday"),
+    WordCard("basketball","Sports"), WordCard("pineapple","Food"), WordCard("octopus","Animals"),
+    WordCard("chocolate","Food"), WordCard("lighthouse","Places"), WordCard("kangaroo","Animals"),
+    WordCard("microscope","Science"), WordCard("adventure","Everyday"), WordCard("marshmallow","Food"),
+    WordCard("telescope","Science"), WordCard("firefighter","Jobs"), WordCard("blueberry","Food"),
+    WordCard("skateboard","Sports"), WordCard("alligator","Animals"), WordCard("headphones","Everyday"),
+    WordCard("caterpillar","Animals"), WordCard("astronaut","Space"), WordCard("sandwich","Food"),
+    WordCard("trampoline","Sports"), WordCard("penguin","Animals"), WordCard("popcorn","Food"),
+    WordCard("waterfall","Nature"), WordCard("dragonfly","Animals"), WordCard("jellyfish","Animals"),
+    WordCard("toothpaste","Everyday"), WordCard("motorcycle","Travel"), WordCard("snowflake","Nature"),
+    WordCard("calculator","Technology"), WordCard("hamburger","Food"), WordCard("tornado","Nature"),
+    WordCard("mermaid","Fantasy"), WordCard("cheesecake","Food"), WordCard("crocodile","Animals"),
+    WordCard("spacesuit","Space"), WordCard("saxophone","Music"), WordCard("blueprint","Everyday"),
+    WordCard("windmill","Places"), WordCard("avocado","Food"), WordCard("binoculars","Everyday"),
+    WordCard("fireworks","Nature"), WordCard("playground","Places"), WordCard("pterodactyl","Animals")
 )
 
 @Composable
 fun GibberflipApp(
-    onSpeak: (String) -> Unit,
-    onListen: ((String?) -> Unit) -> Unit
+    onRecord: (((Boolean, String) -> Unit) -> Unit),
+    onPlayReversed: (((Boolean) -> Unit) -> Unit)
 ) {
-    var index by remember { mutableIntStateOf(0) }
-    var score by remember { mutableIntStateOf(0) }
-    var attempts by remember { mutableIntStateOf(0) }
-    var answer by remember { mutableStateOf<String?>(null) }
-    var listening by remember { mutableStateOf(false) }
-    var tutorial by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf("Classic") }
-    var seconds by remember { mutableIntStateOf(60) }
+    var current by remember { mutableStateOf(wordBank.random()) }
+    var recording by remember { mutableStateOf(false) }
+    var hasRecording by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
-    val current = words[index % words.size]
-    val reversed = current.word.reversed()
+    var phase by remember { mutableStateOf("record") }
+    var guess by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf("Record yourself saying the word normally.") }
+    var score by remember { mutableIntStateOf(0) }
+    var rounds by remember { mutableIntStateOf(0) }
+    var showWord by remember { mutableStateOf(true) }
+    var tutorial by remember { mutableStateOf(false) }
 
-    LaunchedEffect(playing, mode) {
-        if (playing && mode == "Time Attack") {
-            while (seconds > 0 && playing) {
-                delay(1000)
-                seconds--
-            }
-            if (seconds == 0) playing = false
-        }
+    fun newRound() {
+        var next = wordBank.random()
+        while (next.word == current.word) next = wordBank.random()
+        current = next
+        recording = false; hasRecording = false; playing = false
+        phase = "record"; guess = ""; showWord = true
+        feedback = "New word! Say it normally into the microphone."
     }
 
-    fun nextWord() {
-        index = (index + 1) % words.size
-        answer = null
-    }
-
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF0D0B19)) {
+        Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("GIBBERFLIP", color = MaterialTheme.colorScheme.secondary,
-                        fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                    Text("Say it. Flip it.", style = MaterialTheme.typography.titleMedium)
+                    Text("GIBBERFLIP", color = Color(0xFF9B8CFF), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("Record it. Reverse it. Guess it.", color = Color(0xFFB8B2D0), fontSize = 12.sp)
                 }
-                TextButton(onClick = { tutorial = true }) { Text("HOW TO PLAY") }
+                TextButton(onClick = { tutorial = true }) { Text("HOW TO PLAY", color = Color(0xFFB9ADFF)) }
             }
-            Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Classic", "Time Attack").forEach { item ->
-                    if (mode == item) Button(onClick = {
-                        mode = item; playing = false; seconds = 60; score = 0; attempts = 0; answer = null
-                    }, shape = RoundedCornerShape(18.dp)) { Text(item) }
-                    else OutlinedButton(onClick = {
-                        mode = item; playing = false; seconds = 60; score = 0; attempts = 0; answer = null
-                    }, shape = RoundedCornerShape(18.dp)) { Text(item) }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Stat("SCORE", score.toString())
-                Stat("ROUNDS", attempts.toString())
-                if (mode == "Time Attack") Stat("TIME", "${seconds}s")
+                Stat("SCORE", score.toString()); Stat("ROUNDS", rounds.toString())
             }
-            Spacer(Modifier.height(22.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF211C45))
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(current.category.uppercase(), color = Color(0xFF67E8F9),
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(14.dp))
-                    Text(current.word, color = Color.White, fontSize = 38.sp,
-                        fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                    Text("Listen to the word, then say it backwards.",
-                        color = Color(0xFFC4BEE8), textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(24.dp))
-                    OutlinedButton(
-                        onClick = { onSpeak(current.word) },
-                        enabled = !listening,
-                        shape = RoundedCornerShape(16.dp)
-                    ) { Text("▶  PLAY PRONUNCIATION") }
+            Spacer(Modifier.height(18.dp))
+            Card(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF211B3D))) {
+                Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text(if (phase == "record") "YOUR SECRET WORD" else "PASS THE PHONE",
+                        color = Color(0xFF8FE8F2), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            listening = true
-                            answer = null
-                            onListen { result ->
-                                listening = false
-                                answer = result
-                                attempts++
-                                val cleaned = result.orEmpty().lowercase().filter { it.isLetterOrDigit() }
-                                if (cleaned == reversed) score += 1
+                    if (showWord) {
+                        Text(current.word, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                        Text(current.category.uppercase(), color = Color(0xFFAAA0D3), fontSize = 11.sp, letterSpacing = 2.sp)
+                    } else {
+                        Text("🤫 Word hidden", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        Text("Listen to the backwards recording.", color = Color(0xFFB8B2D0))
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text(feedback, color = Color(0xFFD4CEEA), textAlign = TextAlign.Center, fontSize = 14.sp)
+                    Spacer(Modifier.height(20.dp))
+                    if (phase == "record") {
+                        Button(onClick = {
+                            recording = true
+                            feedback = "Recording for up to 5 seconds… say the word clearly!"
+                            onRecord { ok, message ->
+                                recording = false; hasRecording = ok
+                                if (ok) { phase = "guess"; showWord = false }
+                                feedback = message
                             }
-                        },
-                        enabled = !listening && (mode != "Time Attack" || playing),
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(18.dp)
-                    ) { Text(if (listening) "LISTENING…" else "🎙  SAY IT BACKWARDS") }
-                    Spacer(Modifier.height(16.dp))
-                    answer?.let { spoken ->
-                        val correct = spoken.lowercase().filter { it.isLetterOrDigit() } == reversed
-                        Text(if (correct) "NICE FLIP! +1 POINT" else "YOU SAID: ${spoken.ifBlank { "nothing" }}",
-                            color = if (correct) Color(0xFF34D399) else Color(0xFFFB7185),
-                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        if (!correct) Text("The backwards spelling is $reversed",
-                            color = Color(0xFFC4BEE8), fontSize = 13.sp)
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { nextWord() }) { Text("NEXT WORD  →") }
-                    }
-                    if (mode == "Time Attack" && !playing) {
+                        }, enabled = !recording, modifier = Modifier.fillMaxWidth().height(58.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF765BFA))) {
+                            Text(if (recording) "● RECORDING…" else "● RECORD MY VOICE", fontWeight = FontWeight.Bold)
+                        }
+                        Text("Say the displayed word normally. Recording stops automatically.",
+                            color = Color(0xFF9990B8), fontSize = 11.sp, textAlign = TextAlign.Center)
+                    } else if (phase == "guess") {
+                        Button(onClick = {
+                            playing = true; feedback = "Playing your voice backward…"
+                            onPlayReversed { ok ->
+                                playing = false
+                                feedback = if (ok) "Now type what you think the original word was." else "Couldn't play that recording. Try recording again."
+                            }
+                        }, enabled = hasRecording && !playing, modifier = Modifier.fillMaxWidth().height(56.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00AFA5))) {
+                            Text(if (playing) "▶ PLAYING BACKWARDS…" else "▶ PLAY REVERSED VOICE", fontWeight = FontWeight.Bold)
+                        }
+                        Text("Give the phone to the next player before they listen.",
+                            color = Color(0xFF9990B8), fontSize = 11.sp, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { seconds = 60; score = 0; attempts = 0; playing = true; answer = null }) {
-                            Text("START 60-SECOND ROUND")
+                        OutlinedTextField(value = guess, onValueChange = { guess = it }, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("What was the original word?") }, singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFF9B8CFF), unfocusedBorderColor = Color(0xFF70678F),
+                                focusedLabelColor = Color(0xFFB9ADFF), unfocusedLabelColor = Color(0xFFAAA0D3), cursorColor = Color.White))
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = {
+                            rounds++
+                            val correct = guess.trim().equals(current.word, ignoreCase = true)
+                            if (correct) score++
+                            feedback = if (correct) "CORRECT! It was " + current.word + "." else "Not quite! The word was " + current.word + "."
+                            phase = "result"; showWord = true
+                        }, enabled = guess.isNotBlank() && !playing, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                            Text("CHECK GUESS")
                         }
-                    }
-                    if (mode == "Time Attack" && playing && seconds == 0) {
-                        Text("TIME'S UP!  Score: $score", color = Color(0xFF67E8F9), fontWeight = FontWeight.Bold)
-                        Button(onClick = { seconds = 60; score = 0; attempts = 0; playing = true; answer = null }) {
-                            Text("PLAY AGAIN")
-                        }
+                    } else {
+                        Text(feedback, color = if (guess.trim().equals(current.word, true)) Color(0xFF5CE1A0) else Color(0xFFFF8C9B),
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Button(onClick = { newRound() }, modifier = Modifier.fillMaxWidth()) { Text("NEXT WORD  →") }
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text("Tip: say each letter sound in reverse order.", color = Color(0xFF9B94C8),
-                fontSize = 12.sp, textAlign = TextAlign.Center)
-            if (mode == "Classic") {
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { nextWord() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("SKIP WORD")
-                }
-            }
+            Spacer(Modifier.height(14.dp))
+            Text("One player records. The next player listens and guesses.", color = Color(0xFF9189AE), fontSize = 11.sp, textAlign = TextAlign.Center)
         }
     }
-
     if (tutorial) {
-        AlertDialog(
-            onDismissRequest = { tutorial = false },
-            title = { Text("How to play Gibberflip") },
-            text = { Text("1. Tap PLAY PRONUNCIATION to hear the word.\n\n2. Reverse the word in your head. For example, CAT becomes TAC.\n\n3. Tap SAY IT BACKWARDS and speak your answer.\n\n4. Earn points for correct flips. Try Time Attack for a 60-second challenge.") },
-            confirmButton = { TextButton(onClick = { tutorial = false }) { Text("LET'S PLAY") } }
-        )
+        AlertDialog(onDismissRequest = { tutorial = false }, title = { Text("How to play Gibberflip") },
+            text = { Text("1. Player one reads the secret word and taps RECORD MY VOICE to say it normally.\n\n2. Pass the phone to the next player without showing them the word.\n\n3. They tap PLAY REVERSED VOICE and hear the actual recording played backward.\n\n4. They type what they think the original word was and tap CHECK GUESS.\n\n5. Get a point for each correct guess, then move to a new random word.") },
+            confirmButton = { TextButton(onClick = { tutorial = false }) { Text("LET'S PLAY") } })
     }
 }
 
 @Composable
 private fun Stat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color(0xFF9B94C8), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = Color(0xFF9189AE), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
     }
 }

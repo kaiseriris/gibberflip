@@ -1,63 +1,93 @@
 package com.gibberflip.game
 
-import android.Manifest
-import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Bundle
-import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
 import com.gibberflip.game.ui.GibberflipApp
 import com.gibberflip.game.ui.theme.GibberflipTheme
-import java.util.Locale
+import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
-    private var tts: TextToSpeech? = null
-    private var speakReady by mutableStateOf(false)
-    private var recognitionResult: ((String?) -> Unit)? = null
-
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) launchRecognition()
-        else recognitionResult?.invoke(null)
-    }
-
-    private val recognitionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val spoken = if (result.resultCode == RESULT_OK) {
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        } else null
-        recognitionResult?.invoke(spoken)
-        recognitionResult = null
-    }
+    @Volatile private var reversedAudio: ByteArray? = null
+    @Volatile private var recordingNow = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this) { status ->
-            speakReady = status == TextToSpeech.SUCCESS
-            if (speakReady) tts?.language = Locale.US
-        }
+        ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.RECORD_AUDIO), 10)
         setContent {
             GibberflipTheme {
                 GibberflipApp(
-                    onSpeak = { word ->
-                        if (speakReady) tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "gibberflip-word")
-                    },
-                    onListen = { callback ->
-                        recognitionResult = callback
-                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                            == PackageManager.PERMISSION_GRANTED) {
-                            launchRecognition()
+                    onRecord = { finished ->
+                        if (recordingNow) return@GibberflipApp
+                        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.RECORD_AUDIO), 10)
+                            finished(false, "Microphone permission is required.")
                         } else {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            recordingNow = true
+                            thread(name = "GibberflipRecorder") {
+                                val rate = 16000
+                                val minBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                                if (minBuffer <= 0) {
+                                    recordingNow = false
+                                    runOnUiThread { finished(false, "Microphone could not start.") }
+                                    return@thread
+                                }
+                                val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                                    AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, rate * 2))
+                                try {
+                                    val samples = ShortArray(rate * 5)
+                                    recorder.startRecording()
+                                    var count = 0
+                                    while (count < samples.size) {
+                                        val n = recorder.read(samples, count, minOf(2048, samples.size - count))
+                                        if (n > 0) count += n
+                                    }
+                                    recorder.stop()
+                                    if (count < rate / 5) {
+                                        runOnUiThread { finished(false, "That recording was too short. Try again.") }
+                                    } else {
+                                        val bytes = ByteArray(count * 2)
+                                        for (i in 0 until count) {
+                                            val sample = samples[count - 1 - i].toInt()
+                                            bytes[i * 2] = (sample and 255).toByte()
+                                            bytes[i * 2 + 1] = ((sample shr 8) and 255).toByte()
+                                        }
+                                        reversedAudio = bytes
+                                        runOnUiThread { finished(true, "Your voice is flipped. Pass the phone!") }
+                                    }
+                                } catch (_: Exception) {
+                                    runOnUiThread { finished(false, "Recording failed. Please try again.") }
+                                } finally {
+                                    try { recorder.release() } catch (_: Exception) {}
+                                    recordingNow = false
+                                }
+                            }
+                        }
+                    },
+                    onPlayReversed = { finished ->
+                        val data = reversedAudio
+                        if (data == null || data.isEmpty()) finished(false)
+                        else thread(name = "GibberflipPlayback") {
+                            try {
+                                val rate = 16000
+                                val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                                val track = AudioTrack.Builder()
+                                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                        .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                                    .setBufferSizeInBytes(maxOf(min, data.size))
+                                    .setTransferMode(AudioTrack.MODE_STATIC).build()
+                                track.write(data, 0, data.size)
+                                track.play()
+                                while (track.playState == AudioTrack.PLAYSTATE_PLAYING && track.playbackHeadPosition < data.size / 2) Thread.sleep(30)
+                                track.stop()
+                                track.release()
+                                runOnUiThread { finished(true) }
+                            } catch (_: Exception) { runOnUiThread { finished(false) } }
                         }
                     }
                 )
@@ -65,25 +95,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchRecognition() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say the word backwards")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-        }
-        try {
-            recognitionLauncher.launch(intent)
-        } catch (_: Exception) {
-            recognitionResult?.invoke(null)
-            recognitionResult = null
-        }
-    }
-
     override fun onDestroy() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        reversedAudio = null
         super.onDestroy()
     }
 }

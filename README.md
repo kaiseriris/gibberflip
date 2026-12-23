@@ -2,6 +2,8 @@
 
 A voice-powered reverse-word party game for Android, built with Kotlin and Jetpack Compose.
 
+Build status is published automatically in GitHub Actions.
+
 ## Build the APK
 
 Every push to `main` runs the **Build Gibberflip APK** GitHub Actions workflow.
